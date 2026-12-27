@@ -19,7 +19,7 @@ TODO:
 
 import json
 from collections import defaultdict
-from collections.abc import Iterable, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, MutableMapping, Sequence
 from typing import Optional
 
 import aqt
@@ -27,8 +27,10 @@ from anki.models import NotetypeDict
 from anki.notes import Note, NoteId
 from aqt import AnkiQt, gui_hooks, mw
 from aqt.browser import Browser
+from aqt.editor import EditorWebView, NewEditorWebView
 from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import *
+from aqt.webview import AnkiWebView
 from aqt.utils import (
     disable_help_button,
     openHelp,
@@ -581,8 +583,20 @@ class CroProMainWindow(MainWindowUI):
         """Add a browser entry"""
         # This is the "Go" menu.
         browser.form.menuJump.addSeparator()
-        action = browser.form.menuJump.addAction(f"Look up in {ADDON_NAME_SHORT}")
-        qconnect(action.triggered, lambda: self.search_for(browser.current_search()))
+        self._add_lookup_action(browser.form.menuJump, browser.current_search)
+
+    def _add_lookup_action(self, menu: QMenu, search_text: Callable[[], str]) -> None:
+        action = menu.addAction(f"Look up in {ADDON_NAME_SHORT}")
+        qconnect(action.triggered, lambda: self.search_for(search_text()))
+
+    def setup_editor_context_menu(self, webview: AnkiWebView, menu: QMenu) -> None:
+        """Add a context menu entry to the Browser's note editor."""
+        if not isinstance(webview, (EditorWebView, NewEditorWebView)):
+            return
+        if not isinstance(webview.editor.parentWindow, Browser):
+            return
+        if selected_text := webview.selectedText():
+            self._add_lookup_action(menu, lambda: selected_text)
 
 
 ######################################################################
@@ -613,3 +627,6 @@ def init() -> None:
     gui_hooks.profile_did_open.append(d.on_profile_did_open)
     # add an action to the Browser's "Go" menu.
     gui_hooks.browser_menus_did_init.append(d.setup_browser_menu)
+    # add an action to the Browser editor's context menu.
+    gui_hooks.editor_will_show_context_menu.append(d.setup_editor_context_menu)
+    gui_hooks.webview_will_show_context_menu.append(d.setup_editor_context_menu)
